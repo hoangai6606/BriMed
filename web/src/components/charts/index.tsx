@@ -3,7 +3,7 @@
 // đường cong mượt, gradient dịu, cột bo tròn, lưới chấm mảnh, tooltip
 // tối màu viền tròn. Màu bám theo bảng BriMed trong tailwind.config.js.
 // =====================================================================
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Component, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { BarChart3, TrendingUp, TrendingDown } from 'lucide-react'
 
@@ -142,7 +142,10 @@ export function LineChart({
     setHover(Math.min(Math.max(i, 0), buckets.length - 1))
   }
 
-  const isEmpty = !allVals.length || allVals.every((v) => !v)
+  // Chuỗi toàn null (vd. wait_avg trong kỳ không có ca khám) không có điểm nào để vẽ —
+  // kể cả khi allVals vẫn còn giá trị ngưỡng.
+  const hasPoints = series.some((s) => s.values.some((v) => v != null))
+  const isEmpty = !allVals.length || allVals.every((v) => !v) || !hasPoints
 
   return (
     <div ref={ref} className="relative w-full select-none">
@@ -179,7 +182,7 @@ export function LineChart({
           const line = smoothPath(pts)
           return (
             <g key={s.name}>
-              {s.area && !isEmpty && <path d={`${line} L${pts[pts.length - 1][0]},${padT + ih} L${pts[0][0]},${padT + ih} Z`} fill={`url(#${gid})`} />}
+              {s.area && !isEmpty && pts.length > 0 && <path d={`${line} L${pts[pts.length - 1][0]},${padT + ih} L${pts[0][0]},${padT + ih} Z`} fill={`url(#${gid})`} />}
               <path d={line} fill="none" stroke={s.color} strokeWidth={si === 0 ? 2.5 : 2} strokeLinecap="round" strokeLinejoin="round" strokeDasharray={s.dashed ? '5 5' : undefined} opacity={s.dashed ? 0.8 : 1} />
               {pts.length === 1 && <circle cx={pts[0][0]} cy={pts[0][1]} r="3" fill={s.color} />}
             </g>
@@ -584,6 +587,28 @@ export function DeltaPill({ value, invert = false }: { value: number | null; inv
   )
 }
 
+// Lưới an toàn cho card biểu đồ: lỗi render của một chart chỉ làm chính card đó
+// hiện thông báo thay vì kéo sập trắng cả trang (boundary trong React 18 cần class).
+class ChartGuard extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  render() {
+    if (this.state.failed) {
+      return (
+        <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
+          <p className="text-[12px] font-medium text-slate-400">Không vẽ được biểu đồ này.</p>
+          <button type="button" onClick={() => this.setState({ failed: false })} className="text-[12px] font-bold text-primary hover:underline">Thử lại</button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 export function ChartCard({ title, sub, icon, right, children, className = '' }: { title: ReactNode; sub?: ReactNode; icon?: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={`card relative p-4 sm:p-5 ${className}`}>
@@ -597,7 +622,7 @@ export function ChartCard({ title, sub, icon, right, children, className = '' }:
         </div>
         {right}
       </div>
-      {children}
+      <ChartGuard>{children}</ChartGuard>
     </section>
   )
 }
